@@ -132,7 +132,7 @@ namespace server {
 	VAR(friendlyfire, 0, 0, 1); 				     //enable/disable damage to teammates 
 	VAR(autobotbalance, 0, 0, 1); 				     //automatically balance teams with bots
 	VAR(autoaddbot, 0, 0, 1); 				         //automatically adds/removes 1 bot for each connected client
-	VAR(botskill, 0, 50, 101);                       //sets the skill level for autoaddbot
+	VAR(botskill, 0, 50, 101);                       //sets the skill level for autoaddbot and autobotbalance
 
     bool firstblood;
     bool enableautosendmap = true;
