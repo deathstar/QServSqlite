@@ -89,6 +89,7 @@ namespace server {
             @ncommand = New Command
             @Command name
             @Command description and usage
+			@Command minimum required privilege
             @Command callback function
             @Command argument count
         **/
