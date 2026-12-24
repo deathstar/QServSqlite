@@ -133,6 +133,7 @@ namespace server {
 	VAR(autobotbalance, 0, 0, 1); 				     //automatically balance teams with bots
 	VAR(autoaddbot, 0, 0, 1); 				         //automatically adds/removes 1 bot for each connected client
 	VAR(botskill, 0, 50, 101);                       //sets the skill level for autoaddbot and autobotbalance
+	VAR(christmas, 0, 0, 1);                         //enables snowfall and christmas skybox on all maps for all clients
 
     bool firstblood;
     bool enableautosendmap = true;
@@ -871,7 +872,171 @@ namespace server {
         acc = ci->state.guninfo[gun].damage*100/max(ci->state.guninfo[gun].shotdamage, 1);
         return(acc);
     }
+
+	static int currentMapWorldSize = 1024;
+    static void startChristmas(clientinfo *ci, int entityIndex, const vec &origin)
+    {
+        if(!ci || ci->state.aitype != AI_NONE) return;
     
+        float minX = 1e9f, maxX = -1e9f;
+        float minY = 1e9f, maxY = -1e9f;
+        float maxZ = -1e9f;
+    
+        int anchorCount = 0;
+    
+        // First preference: actual player start locations.
+        loopv(ments)
+        {
+            const entity &e = ments[i];
+    
+            if(e.type != ET_PLAYERSTART) continue;
+    
+            if(e.o.x < minX) minX = e.o.x;
+            if(e.o.x > maxX) maxX = e.o.x;
+    
+            if(e.o.y < minY) minY = e.o.y;
+            if(e.o.y > maxY) maxY = e.o.y;
+    
+            if(e.o.z > maxZ) maxZ = e.o.z;
+    
+            anchorCount++;
+        }
+    
+        // Fallback: use other map entities if no player starts exist.
+        if(anchorCount == 0)
+        {
+            loopv(ments)
+            {
+                const entity &e = ments[i];
+    
+                if(e.type == ET_EMPTY) continue;
+    
+                if(e.o.x < minX) minX = e.o.x;
+                if(e.o.x > maxX) maxX = e.o.x;
+    
+                if(e.o.y < minY) minY = e.o.y;
+                if(e.o.y > maxY) maxY = e.o.y;
+    
+                if(e.o.z > maxZ) maxZ = e.o.z;
+    
+                anchorCount++;
+            }
+        }
+    
+        // Final fallback for maps without usable entities.
+        if(anchorCount == 0)
+        {
+            minX = origin.x - 512.0f;
+            maxX = origin.x + 512.0f;
+    
+            minY = origin.y - 512.0f;
+            maxY = origin.y + 512.0f;
+    
+            maxZ = currentMapWorldSize * 0.5f;
+        }
+    
+        // Add coverage around the playable area.
+        const float margin = 128.0f;
+    
+        minX -= margin;
+        maxX += margin;
+    
+        minY -= margin;
+        maxY += margin;
+    
+        if(minX < 0) minX = 0;
+        if(minY < 0) minY = 0;
+    
+        if(maxX > currentMapWorldSize) maxX = currentMapWorldSize;
+        if(maxY > currentMapWorldSize) maxY = currentMapWorldSize;
+    
+        // Snow begins above the highest player start.
+        constexpr float SNOW_HEIGHT_OFFSET = 8.0f;
+		float snowHeight = maxZ + SNOW_HEIGHT_OFFSET;
+    
+        if(snowHeight > currentMapWorldSize - 64.0f)
+            snowHeight = currentMapWorldSize - 64.0f;
+    
+        // Calculate horizontal emitter grid.
+        constexpr float EMITTER_SPACING = 500.0f;
+    
+        int gridX = int((maxX - minX + EMITTER_SPACING - 1) / EMITTER_SPACING);
+        int gridY = int((maxY - minY + EMITTER_SPACING - 1) / EMITTER_SPACING);
+    
+        if(gridX < 2) gridX = 2;
+        if(gridY < 2) gridY = 2;
+    
+        if(gridX > 8) gridX = 8;
+        if(gridY > 8) gridY = 8;
+    
+        const int SNOW_EMITTERS = gridX * gridY;
+    
+        if(entityIndex < 0 || entityIndex > MAXENTS - SNOW_EMITTERS)
+            return;
+    
+        packetbuf edit(8192, ENET_PACKET_FLAG_RELIABLE);
+    
+        /* Increase particle visibility.
+        putint(edit, N_EDITVAR);
+        putint(edit, ID_VAR);
+        sendstring("maxparticledistance", edit);
+        putint(edit, 4096);*/
+    
+        const float cellWidth = (maxX - minX) / gridX;
+        const float cellHeight = (maxY - minY) / gridY;
+    
+        // Generate snowfall across the actual playable area.
+        for(int x = 0; x < gridX; x++)
+        {
+            for(int y = 0; y < gridY; y++)
+            {
+                const int index = entityIndex + x * gridY + y;
+    
+                vec pos(
+                    minX + (x + 0.5f) * cellWidth,
+                    minY + (y + 0.5f) * cellHeight,
+                    snowHeight
+                );
+    
+                putint(edit, N_EDITENT);
+                putint(edit, index);
+    
+                putint(edit, int(pos.x * DMF));
+                putint(edit, int(pos.y * DMF));
+                putint(edit, int(pos.z * DMF));
+    
+                putint(edit, ET_PARTICLES);
+    
+                putint(edit, 13);
+                putint(edit, 364);
+                putint(edit, 900);
+                putint(edit, 0xAAF);
+                putint(edit, 32000);
+            }
+        }
+    
+        // Apply frozen skybox.
+        putint(edit, N_EDITVAR);
+        putint(edit, ID_SVAR);
+        sendstring("skybox", edit);
+        sendstring("socksky/frozen", edit);
+    
+        // Send to client.
+        packetbuf packet(16384, ENET_PACKET_FLAG_RELIABLE);
+    
+        putint(packet, N_CLIENT);
+        putint(packet, ci->clientnum);
+        putuint(packet, edit.length());
+    
+        packet.put(edit.buf, edit.length());
+    
+        sendpacket(ci->clientnum, 1, packet.finalize());
+    
+        out(ECHO_CONSOLE,
+            "[Christmas] Map: %s | Starts: %d | "
+            "Emitters: %d | Snow height: %.1f",
+            smapname, anchorCount, SNOW_EMITTERS, snowHeight);
+    }
     
     void resetitems()
     {
@@ -2519,7 +2684,8 @@ namespace server {
         if(f->read(&hdr, 7*sizeof(int))!=int(7*sizeof(int))) { conoutf(CON_ERROR, "map %s has malformatted header", ogzname); delete f; return false; } //previously commented?
         lilswap(&hdr.version, 6);
         if(memcmp(hdr.magic, "OCTA", 4) || hdr.worldsize <= 0|| hdr.numents < 0) { conoutf(CON_ERROR, "map %s has malformatted header", ogzname); delete f; return false; }
-        if(hdr.version>MAPVERSION) { conoutf(CON_ERROR, "map %s requires a newer version of Cube 2: Sauerbraten", ogzname); delete f; return false; }
+        currentMapWorldSize = hdr.worldsize; //christmas snow
+		if(hdr.version>MAPVERSION) { conoutf(CON_ERROR, "map %s requires a newer version of Cube 2: Sauerbraten", ogzname); delete f; return false; }
         compatheader chdr;
         if(hdr.version <= 28)
         {
@@ -4582,6 +4748,16 @@ best.add(clients[i]); \
         copystring(ci->team, worst ? worst : "good", MAXTEAMLEN+1);
         
         sendwelcome(ci);
+		if(christmas && !m_edit && ments.length() < MAXENTS)
+		{
+    		vec snowOrigin(
+        		currentMapWorldSize * 0.5f,
+        		currentMapWorldSize * 0.5f,
+        		32.0f
+    		);
+
+    		startChristmas(ci, ments.length(), snowOrigin);
+		}
         if(restorescore(ci)) sendresume(ci);
         sendinitclient(ci);
         
@@ -4896,6 +5072,20 @@ best.add(clients[i]); \
                 cq->state.state = CS_ALIVE;
                 cq->state.gunselect = gunselect >= GUN_FIST && gunselect <= GUN_PISTOL ? gunselect : GUN_FIST;
                 cq->exceeded = 0;
+				// Apply Christmas weather after client confirms spawning.
+                if(ci == cq &&
+                   christmas &&
+                   !m_edit &&
+                   ments.length() < MAXENTS)
+                {
+                    vec snowOrigin(
+                        currentMapWorldSize * 0.5f,
+                        currentMapWorldSize * 0.5f,
+                        32.0f
+                    );
+                
+                    startChristmas(ci, ments.length(), snowOrigin);
+                }
                 if(smode) smode->spawned(cq);
                 QUEUE_AI;
                 QUEUE_BUF({
