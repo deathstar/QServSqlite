@@ -256,6 +256,7 @@ namespace server {
         int last_update_time_sp; 
     	int last_update_time_lb; 
         int db_frags = 0, db_deaths = 0, db_flags = 0;
+        bool christmasSkyboxSent = false;
      
         int64_t lasttext;
         int spamlines;
