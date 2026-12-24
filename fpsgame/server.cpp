@@ -877,7 +877,7 @@ namespace server {
     static void startChristmas(clientinfo *ci, int entityIndex, const vec &origin)
     {
         if(!ci || ci->state.aitype != AI_NONE) return;
-    
+    	const bool sendSkybox = !ci->christmasSkyboxSent;
         float minX = 1e9f, maxX = -1e9f;
         float minY = 1e9f, maxY = -1e9f;
         float maxZ = -1e9f;
@@ -1015,11 +1015,13 @@ namespace server {
             }
         }
     
-        // Apply frozen skybox.
-        putint(edit, N_EDITVAR);
-        putint(edit, ID_SVAR);
-        sendstring("skybox", edit);
-        sendstring("socksky/frozen", edit);
+		if(sendSkybox)
+		{
+    		putint(edit, N_EDITVAR);
+    		putint(edit, ID_SVAR);
+    		sendstring("skybox", edit);
+    		sendstring("socksky/frozen", edit);
+		}
     
         // Send to client.
         packetbuf packet(16384, ENET_PACKET_FLAG_RELIABLE);
@@ -1031,6 +1033,7 @@ namespace server {
         packet.put(edit.buf, edit.length());
     
         sendpacket(ci->clientnum, 1, packet.finalize());
+		if(sendSkybox) ci->christmasSkyboxSent = true;
     
         out(ECHO_CONSOLE,
             "[Christmas] Map: %s | Starts: %d | "
@@ -2930,6 +2933,7 @@ namespace server {
             clientinfo *ci = clients[i];
             ci->state.timeplayed += lastmillis - ci->state.lasttimeplayed;
             ci->votedmapsucks = false;
+			ci->christmasSkyboxSent = false;
         }
         
         if(m_teammode) q_teammode = true;
@@ -4748,6 +4752,7 @@ best.add(clients[i]); \
         copystring(ci->team, worst ? worst : "good", MAXTEAMLEN+1);
         
         sendwelcome(ci);
+		ci->christmasSkyboxSent = false;
 		if(christmas && !m_edit && ments.length() < MAXENTS)
 		{
     		vec snowOrigin(
