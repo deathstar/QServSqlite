@@ -1514,7 +1514,7 @@ namespace server {
         if(!num) num = demos.length();
         if(!demos.inrange(num-1)) return;
         demofile &d = demos[num-1];
-        if((ci->getdemo = sendf(ci->clientnum, 2, "rim", N_SENDDEMO, d.len, d.data)))
+        if((ci->getdemo = sendf(ci->clientnum, 2, "riim", N_SENDDEMO, tag, d.len, d.data)))
             ci->getdemo->freeCallback = freegetdemo;
     }
     
@@ -5630,14 +5630,13 @@ best.add(clients[i]); \
                 listdemos(sender);
                 break;
                 
-            case N_GETDEMO:
-            {
-                int n = getint(p), tag = 0;
-
-                if(!ci->privilege && !ci->local && ci->state.state==CS_SPECTATOR) break;
-                senddemo(ci, n, tag);
-                break;
-            }
+			case N_GETDEMO:
+			{
+    			int n = getint(p), tag = getint(p);
+   				if(!ci->privilege && !ci->local && ci->state.state==CS_SPECTATOR) break;
+    			senddemo(ci, n, tag);
+    			break;
+			}
                 
             case N_GETMAP:
                 if(!mapdata) sendf(sender, 1, "ris", N_SERVMSG, "\f3Error: no map to send");
